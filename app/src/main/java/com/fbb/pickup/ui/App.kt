@@ -53,6 +53,7 @@ fun AppRoot() {
     val stats by Engine.scanStats.collectAsState()
     val boundMacs by Engine.boundMacs.collectAsState()
     val scanHealth by Engine.scanHealth.collectAsState()
+    val gattReport by Engine.gattReport.collectAsState()
     val recentPackets by Engine.recentPackets.collectAsState()
 
     var tab by remember { mutableStateOf(0) }
@@ -165,6 +166,7 @@ fun AppRoot() {
                     records = records,
                     stats = stats,
                     health = scanHealth,
+                    gattReport = gattReport,
                     granted = granted,
                     onStart = {
                         if (!granted) launcher.launch(needed) else startService(ctx)

@@ -136,7 +136,7 @@ class Store(context: Context) {
             vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
             monitorOnLaunch = prefs.getBoolean(KEY_AUTO, true),
             targetedScan = prefs.getBoolean(KEY_TARGETED, false),
-            scanMode = prefs.getInt(KEY_SCANMODE_V2, 15),
+            scanMode = prefs.getInt(KEY_SCANMODE_V3, 9),
             targetMacs = prefs.getString(KEY_TARGETMACS, "D9:4B:54:01:1C:01") ?: "",
         )
     }
@@ -165,6 +165,7 @@ class Store(context: Context) {
         const val KEY_TARGETED = "targeted"
         const val KEY_SCANMODE = "scanmode"
         const val KEY_SCANMODE_V2 = "scanmode_v2"
+        const val KEY_SCANMODE_V3 = "scanmode_v3"
         const val KEY_TARGETMACS = "targetmacs"
     }
 }

@@ -45,7 +45,7 @@ data class AppFlags(
      *  2 = 同时收 BLE 5.0 扩展广播
      *  3 = 两种都开（两个扫描器并行）
      */
-    val scanMode: Int = 15,
+    val scanMode: Int = 9,
     /**
      * 定向扫描用的候选 MAC（逗号分隔）。
      * 必须能手填：UUID 绑定只有在帧匹配成功后才记得地址，

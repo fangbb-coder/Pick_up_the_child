@@ -42,6 +42,7 @@ fun DashboardScreen(
     records: List<ArrivalRecord>,
     stats: com.fbb.pickup.engine.ScanStats,
     health: com.fbb.pickup.engine.ScanHealth,
+    gattReport: List<String>,
     granted: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -100,6 +101,13 @@ fun DashboardScreen(
                             "最近错误：" + it,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (gattReport.isNotEmpty()) {
+                        Text(
+                            "GATT 直连：" + gattReport.last(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(

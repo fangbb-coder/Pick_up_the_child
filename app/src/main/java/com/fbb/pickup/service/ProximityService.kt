@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.core.app.ServiceCompat
 import android.bluetooth.le.ScanSettings
 import com.fbb.pickup.ble.BleScanner
+import com.fbb.pickup.ble.GattRssiMonitor
+import com.fbb.pickup.core.BeaconTarget
 import com.fbb.pickup.engine.Engine
 import com.fbb.pickup.notify.Notifier
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ class ProximityService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val scanners = ArrayList<BleScanner>()
+    private val gattMonitors = ArrayList<GattRssiMonitor>()
     private lateinit var notifier: Notifier
 
     override fun onCreate() {
@@ -94,10 +97,13 @@ class ProximityService : Service() {
         Engine.noteScanStarted()
 
         scope.launch {
+            var tick = 0
             while (isActive) {
                 delay(1000)
                 Engine.tick(System.currentTimeMillis())
                 notifier.updateService(Engine.summary())
+                tick++
+                if (tick % 5 == 0) syncGattMonitors()
                 // 自证：扫描确实在跑，但一个包都没收到 —— 主动记下原因，别让用户猜
                 val h = Engine.scanHealth.value
                 if (Engine.scanStats.value.packets == 0L && h.startedAt > 0L &&
@@ -122,9 +128,41 @@ class ProximityService : Service() {
         return START_STICKY
     }
 
+    /**
+     * 为「按 MAC 绑定的信标」维持 GATT 连接并周期读 RSSI。
+     * 绑定变了（用户中途加/解绑）也能跟上。
+     */
+    private fun syncGattMonitors() {
+        val wanted = Engine.bindings.value
+            .filter { it.enabled }
+            .mapNotNull { (it.target as? BeaconTarget.Mac)?.mac?.uppercase() }
+            .distinct()
+        val current = gattMonitors.map { it.mac }
+        for (m in wanted) {
+            if (current.contains(m)) continue
+            val monitor = GattRssiMonitor(
+                context = this,
+                mac = m,
+                onSample = { rssi -> Engine.onRssiSample(m, rssi) },
+                onState = { line -> Engine.noteGattReport(line) },
+            )
+            gattMonitors.add(monitor)
+            monitor.start()
+            Engine.noteGattReport("已为绑定 " + m + " 建立 GATT 直连监控")
+        }
+        for (mon in gattMonitors) {
+            if (!wanted.contains(mon.mac)) {
+                mon.stop()
+                gattMonitors.remove(mon)
+            }
+        }
+    }
+
     override fun onDestroy() {
         scanners.forEach { it.stop() }
         scanners.clear()
+        gattMonitors.forEach { it.stop() }
+        gattMonitors.clear()
         scope.cancel()
         Engine.setMonitoring(false)
         Engine.noteScanStopped()

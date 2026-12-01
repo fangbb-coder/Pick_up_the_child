@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,8 @@ fun SettingsScreen(
     var macText by remember { mutableStateOf(flags.targetMacs) }
     var showManual by remember { mutableStateOf(false) }
     var manualTarget by remember { mutableStateOf("01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933") }
+    var manualPrefill by remember { mutableStateOf("01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933") }
+    LaunchedEffect(manualPrefill) { manualTarget = manualPrefill }
     var manualName by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
     LazyColumn(
@@ -107,10 +110,26 @@ fun SettingsScreen(
                 OutlinedButton(onClick = { showManual = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("手动输入绑定串")
                 }
+                OutlinedButton(
+                    onClick = {
+                        manualPrefill = flags.targetMacs.split(',').firstOrNull { it.isNotBlank() }?.trim()?.uppercase()
+                            ?: ""
+                        showManual = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("按候选 MAC 绑定（推荐）")
+                }
                 Text(
                     "打开后请把信标放在手机旁边 1 米内，几秒内会出现。选一条 → 填名字 → 绑定。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "⚠ 这块信标在手机上扫不到 iBeacon 帧（厂商段在扫描响应里，Android 公开 API 不给）。" +
+                        "所以请用「按候选 MAC 绑定」——MAC 绑定的信标由 GATT 直连读 RSSI，一样能预警。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }
