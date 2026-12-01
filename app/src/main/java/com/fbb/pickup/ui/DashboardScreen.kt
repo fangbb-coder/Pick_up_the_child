@@ -40,9 +40,7 @@ fun DashboardScreen(
     monitoring: Boolean,
     states: List<BeaconLiveState>,
     records: List<ArrivalRecord>,
-    stats: com.fbb.pickup.engine.ScanStats,
-    health: com.fbb.pickup.engine.ScanHealth,
-    gattReport: List<String>,
+    gattStates: Map<String, String>,
     granted: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -82,63 +80,13 @@ fun DashboardScreen(
             }
         }
 
-        item {
-            Card(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("扫描诊断", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "广播包 " + stats.packets + " · 信标帧 " + stats.beaconFrames + " · 命中绑定 " + stats.matched,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        "监听=" + (if (monitoring) "运行中" else "已停止") +
-                            " · 扫描启动 " + (if (health.startedAt > 0L) timeText(health.startedAt) else "—"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    health.lastError?.let {
-                        Text(
-                            "最近错误：" + it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    if (gattReport.isNotEmpty()) {
-                        Text(
-                            "GATT 直连：" + gattReport.last(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        when {
-                            stats.packets == 0L && !monitoring ->
-                                "监听根本没在跑：点上面的「开始监听」。这是最常见的原因。"
-                            stats.packets == 0L ->
-                                "扫描已启动但一个广播包都没收到：确认蓝牙开着、已授权「附近设备」，" +
-                                    "并且手机就在信标旁边 1 米内；还是 0 就去设置里换「扫描范围」试试。"
-                            stats.beaconFrames == 0L ->
-                                "收到了 BLE 广播，但一个 iBeacon 帧都没解析出来：把信标贴到手机旁 1 米内再试；" +
-                                    "仍然是 0，说明本机没有上报 Apple 厂商数据。"
-                            stats.matched == 0L ->
-                                "识别出信标了，但没和你的绑定串对上：核对绑定串的 UUID / major / minor 是否一致。"
-                            else ->
-                                "链路正常：广播 → 解析 → 匹配都通了。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
         if (states.isEmpty()) {
             item {
                 Card(shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("还没有绑定信标", fontWeight = FontWeight.Bold)
                         Text(
-                            "去「设置 → 绑定管理 → 检测新的蓝牙信标」，把学生身上的信标绑上。",
+                            "去「设置 → 绑定管理」，把学生身上的信标绑上。",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         OutlinedButton(onClick = onOpenSettings) { Text("去绑定") }
@@ -148,7 +96,7 @@ fun DashboardScreen(
         }
 
         items(states, key = { it.bindingId }) { st ->
-            BeaconCard(st)
+            BeaconCard(st, gattStates)
         }
 
         if (records.isNotEmpty()) {
@@ -180,7 +128,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun BeaconCard(st: BeaconLiveState) {
+private fun BeaconCard(st: BeaconLiveState, gattStates: Map<String, String>) {
     val (tierColor, tierText) = when (st.tier) {
         ProximityTier.FAR -> MaterialTheme.colorScheme.surfaceVariant to "较远"
         ProximityTier.MID -> MaterialTheme.colorScheme.tertiaryContainer to "接近中"
@@ -225,6 +173,17 @@ private fun BeaconCard(st: BeaconLiveState) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 直连状态：这块信标主要靠 GATT 直连拿信号，连不上一眼要能看出来
+            val gatt = (st.target as? com.fbb.pickup.core.BeaconTarget.Mac)?.let {
+                gattStates[it.mac.uppercase()]
+            }
+            if (gatt != null) {
+                Text(
+                    "直连 " + gatt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

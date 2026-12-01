@@ -3,6 +3,9 @@
 家长手机扫描孩子身上的 BLE 信标，孩子接近时弹通知 + 声音 + 震动提醒。
 绑信标、调阈值、做距离标定都在「设置」里完成。
 
+> 📖 **面向使用者的功能清单见 [功能说明.md](功能说明.md)** —— 有什么功能、怎么用、
+> 有哪些注意事项，本文档只讲开发与排障。
+
 ---
 
 ## 1. 工作链路
@@ -126,6 +129,58 @@ $env:ANDROID_HOME = 'C:\Users\win11\AppData\Local\Android\Sdk'
 1. **信标实际比标称强**。广播里写 -61 dBm，但 0.3 m 处实测 -36 dBm，反推 1 米参考值约 -40 dBm。默认参数会高估距离，标定是必须的。
 2. **判定延迟下限约 3 到 6 秒**。广播间隔 1 秒 + 中值窗 2.5 秒 + 平滑 + 连续命中 2 次。想要更快就把广播间隔改成 200 ms（EW SmartConfig）。
 
+## 7.8 桌面图标在卓易通不显示（已修复）
+
+**现象**：通过卓易通（HarmonyOS NEXT 上的安卓兼容容器）安装 APK 后，
+桌面没有图标，但 App 能正常打开运行。
+
+**根因**：`android:icon` 原本指向 `res/mipmap-anydpi-v26/ic_launcher.xml` ——
+那是个 XML 包装器（`<bitmap>` 再包一层 PNG）。卓易通提取桌面图标时只认位图，
+遇到 XML 资源直接渲染失败，于是图标为空。
+
+**证据**（旧版 APK 的 aapt2 输出）：
+
+```
+application-icon-160:'res/mipmap-anydpi-v26/ic_launcher.xml'
+application-icon-240:'res/mipmap-anydpi-v26/ic_launcher.xml'
+...
+application: icon='res/mipmap-anydpi-v26/ic_launcher.xml'
+```
+
+**修复**：删掉 `mipmap-anydpi-v26/` 下的 XML 包装器，只保留各密度的位图 PNG
+（`mipmap-*/ic_launcher.png` + `ic_launcher_round.png`）。图标由
+`tools/make-icons.py` 生成（蓝底圆角方块 + 白色人像 + BLE 信号波）。
+
+**修复后**（新 APK 的 aapt2 输出）：
+
+```
+application-icon-160:'res/mipmap-mdpi-v4/ic_launcher.png'
+application-icon-240:'res/mipmap-hdpi-v4/ic_launcher.png'
+...
+application: icon='res/mipmap-mdpi-v4/ic_launcher.png'
+```
+
+> 注意：`mipmap-anydpi-v26` 在 Android 8+ 上会被优先选中。真机若仍不显示图标，
+> 先在卓易通里卸载旧版本再装新的（卓易通可能缓存了旧的图标资源）。
+
+---
+
+## 7.9 已移除的调试功能
+
+排查阶段用过的诊断入口已从界面和代码里清掉，避免日常使用时被干扰：
+
+| 已移除 | 原位置 | 替代 |
+|---|---|---|
+| 扫描诊断卡（广播包/信标帧计数、各扫描器包数、PHY 分布） | 仪表盘 | GATT 直连状态直接显示在信标卡片上 |
+| 「复制扫描诊断」文本导出 | 设置 / 检测页 | — |
+| 扫描范围多选开关（传统/扩展/编码PHY/定向MAC） | 设置 | 固定为全量 + 定向 MAC 两个扫描器 |
+| 候选 MAC 输入框、「GATT 连通性测试」探针 | 设置 | — |
+| 原始广播字节面板、最近广播包列表、策略切换 | 检测页 | — |
+
+崩溃信息保留在「设置 → 故障记录」。第 8 节以后的排障记录是历史沉淀，
+保留用于复盘当时的判断过程。
+
+---
 ## 8. 目录结构
 
 ```

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 不用 adaptive-icon：部分定制桌面（鸿蒙等）不认自适应图标，
-     会表现为「装完没有桌面图标」。这里直接指到一张传统 PNG。 -->
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@mipmap/ic_launcher_flat"
-    android:gravity="fill" />

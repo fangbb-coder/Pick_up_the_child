@@ -11,7 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,11 +50,8 @@ fun AppRoot() {
     val flags by Engine.flags.collectAsState()
     val monitoring by Engine.monitoring.collectAsState()
     val discovered by Engine.discovered.collectAsState()
-    val stats by Engine.scanStats.collectAsState()
     val boundMacs by Engine.boundMacs.collectAsState()
-    val scanHealth by Engine.scanHealth.collectAsState()
-    val gattReport by Engine.gattReport.collectAsState()
-    val recentPackets by Engine.recentPackets.collectAsState()
+    val gattStates by Engine.gattStates.collectAsState()
 
     var tab by remember { mutableStateOf(0) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
@@ -91,9 +88,7 @@ fun AppRoot() {
     when (overlay) {
         Overlay.SCAN -> ScanScreen(
             discovered = discovered,
-            stats = stats,
             boundMacs = boundMacs,
-            recentPackets = recentPackets,
             granted = granted,
             onRequestPermission = { launcher.launch(needed) },
             onBack = { overlay = null },
@@ -134,11 +129,6 @@ fun AppRoot() {
             topBar = {
                 TopAppBar(
                     title = { Text(if (tab == 0) "接孩子" else "设置") },
-                    actions = {
-                        if (tab == 0) {
-                            Icon(Icons.Default.Info, contentDescription = null)
-                        }
-                    },
                 )
             },
             bottomBar = {
@@ -146,7 +136,7 @@ fun AppRoot() {
                     NavigationBarItem(
                         selected = tab == 0,
                         onClick = { tab = 0 },
-                        icon = { Icon(Icons.Default.Info, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
                         label = { Text("仪表盘") },
                     )
                     NavigationBarItem(
@@ -164,9 +154,7 @@ fun AppRoot() {
                     monitoring = monitoring,
                     states = states,
                     records = records,
-                    stats = stats,
-                    health = scanHealth,
-                    gattReport = gattReport,
+                    gattStates = gattStates,
                     granted = granted,
                     onStart = {
                         if (!granted) launcher.launch(needed) else startService(ctx)

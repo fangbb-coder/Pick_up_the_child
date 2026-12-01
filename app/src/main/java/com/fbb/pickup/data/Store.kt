@@ -130,25 +130,17 @@ class Store(context: Context) {
         prefs.edit().putString(KEY_RECORDS, arr.toString()).apply()
     }
 
-    fun loadFlags(): AppFlags {
-        return AppFlags(
-            soundEnabled = prefs.getBoolean(KEY_SOUND, true),
-            vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
-            monitorOnLaunch = prefs.getBoolean(KEY_AUTO, true),
-            targetedScan = prefs.getBoolean(KEY_TARGETED, false),
-            scanMode = prefs.getInt(KEY_SCANMODE_V3, 9),
-            targetMacs = prefs.getString(KEY_TARGETMACS, "D9:4B:54:01:1C:01") ?: "",
-        )
-    }
+    fun loadFlags(): AppFlags = AppFlags(
+        soundEnabled = prefs.getBoolean(KEY_SOUND, true),
+        vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
+        monitorOnLaunch = prefs.getBoolean(KEY_AUTO, true),
+    )
 
     fun saveFlags(f: AppFlags) {
         prefs.edit()
             .putBoolean(KEY_SOUND, f.soundEnabled)
             .putBoolean(KEY_VIBRATE, f.vibrateEnabled)
             .putBoolean(KEY_AUTO, f.monitorOnLaunch)
-            .putBoolean(KEY_TARGETED, f.targetedScan)
-            .putInt(KEY_SCANMODE, f.scanMode)
-            .putString(KEY_TARGETMACS, f.targetMacs)
             .apply()
     }
 
@@ -162,10 +154,5 @@ class Store(context: Context) {
         // 换键：老版本里存的 monitorOnLaunch=false 不该继续压着新装的这版，
         // 新键首次读取走默认值 true（打开 App 自动开始监听）。
         const val KEY_AUTO = "auto_v2"
-        const val KEY_TARGETED = "targeted"
-        const val KEY_SCANMODE = "scanmode"
-        const val KEY_SCANMODE_V2 = "scanmode_v2"
-        const val KEY_SCANMODE_V3 = "scanmode_v3"
-        const val KEY_TARGETMACS = "targetmacs"
     }
 }

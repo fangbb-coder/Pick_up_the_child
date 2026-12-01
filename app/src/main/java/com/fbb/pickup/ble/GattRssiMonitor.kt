@@ -45,7 +45,7 @@ class GattRssiMonitor(
         stopped = true
         handler.removeCallbacksAndMessages(null)
         closeGatt()
-        onState(mac + "：GATT 监控已停止")
+        onState("已停止")
     }
 
     private fun connect() {
@@ -53,13 +53,13 @@ class GattRssiMonitor(
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = runCatching { bm?.adapter }.getOrNull()
         if (adapter == null) {
-            onState(mac + "：拿不到蓝牙适配器")
+            onState("拿不到蓝牙适配器")
             scheduleRetry(15000)
             return
         }
         val dev = runCatching { adapter.getRemoteDevice(mac) }.getOrNull()
         if (dev == null) {
-            onState(mac + "：不是合法 MAC 地址")
+            onState("不是合法 MAC 地址")
             scheduleRetry(15000)
             return
         }
@@ -67,10 +67,10 @@ class GattRssiMonitor(
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                 if (stopped) return
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    onState(mac + "：GATT 已连接")
+                    onState("已连接")
                     readRssi(g)
                 } else {
-                    onState(mac + "：GATT 断开（status=" + status + "）")
+                    onState("已断开")
                     closeGatt()
                     scheduleRetry(10000)
                 }
@@ -79,14 +79,14 @@ class GattRssiMonitor(
             override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
                 if (stopped) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    onState(mac + "：读 RSSI 失败 status=" + status)
+                    onState("读 RSSI 失败")
                     scheduleRetry(5000)
                     return
                 }
                 onSample(rssi)
                 if (rssi < farThresholdDbm) {
                     // 太远：断开省电，过一会儿再试
-                    onState(mac + "：信号太弱(" + rssi + " dBm)，断开省电")
+                    onState("信号太弱，已断开省电")
                     closeGatt()
                     scheduleRetry(20000)
                 } else {
@@ -96,10 +96,10 @@ class GattRssiMonitor(
         }
         try {
             gatt = dev.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
-            onState(mac + "：正在连接 GATT…")
+            onState("正在连接…")
         } catch (e: Throwable) {
             Log.w("GattRssiMonitor", "连接异常", e)
-            onState(mac + "：连接异常 " + (e.message ?: e::class.java.simpleName))
+            onState("连接异常")
             scheduleRetry(15000)
         }
     }

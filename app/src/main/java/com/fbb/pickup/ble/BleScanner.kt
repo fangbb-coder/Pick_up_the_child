@@ -35,18 +35,10 @@ import com.fbb.pickup.core.IBeaconParser
 class BleScanner(
     private val context: Context,
     private val iBeaconOnly: Boolean,
-    private val onResult: (
-        mac: String?, name: String?, rssi: Int,
-        frame: IBeaconFrame?, rawHex: String?,
-        legacy: Boolean, phy: Int,
-    ) -> Unit,
+    private val onResult: (mac: String?, name: String?, rssi: Int, frame: IBeaconFrame?) -> Unit,
     private val onError: (String) -> Unit = {},
-    /** 定向扫描：只报这个 MAC 的设备。null = 全量扫描 */
-    private val macFilter: String? = null,
     /** 额外的定向地址（监听时按已绑定的 MAC 过滤） */
     private val macFilters: List<String> = emptyList(),
-    /** 扫描用的 PHY：null = 不设置；255 = 全部支持（含编码 PHY）；3 = 只编码 PHY */
-    private val phy: Int? = null,
     /**
      * 扫描范围：
      *  null = 不动 setLegacy，用平台默认（这一档实测能稳定收到上千个包）
@@ -99,9 +91,8 @@ class BleScanner(
         }
 
         // 定向扫描：只报指定 MAC。
-        // 用途是一个对照实验——如果全量扫描看不到、定向扫描看得到，
-        // 说明是系统在全量扫描时把目标设备过滤掉了，而不是设备没在广播。
-        val wanted = (listOfNotNull(macFilter) + macFilters)
+        // 用途是全量扫描被系统过滤时的备用路径 —— 只上报已绑定信标的地址。
+        val wanted = macFilters
             .map { it.trim().uppercase() }
             .filter { it.isNotEmpty() }
             .distinct()
@@ -133,10 +124,6 @@ class BleScanner(
             .setReportDelay(0L)
         if (legacyOnly != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setLegacy(legacyOnly)
-        }
-        if (phy != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // PHY_LE_ALL_SUPPORTED = 255：让控制器在所有支持的 PHY 上扫（含编码 PHY）
-            builder.setPhy(phy)
         }
         return builder.build()
     }
@@ -194,23 +181,9 @@ class BleScanner(
             // 而 BluetoothRecord.getDeviceName() 只看广播数据，会取不到。
             val name = nameFromBytes(merged) ?: safeRecordName(result) ?: safeDeviceName(result)
             val rssi = result.rssi
-            // 这一包是传统广播还是 BLE 5.0 扩展广播？走的是哪个 PHY？
-            // 这两个值能直接判定「手机到底为什么看不见某个信标」。
-            val legacy = try {
-                result.isLegacy
-            } catch (t: Throwable) {
-                true
-            }
-            val phyOfPacket = try {
-                result.primaryPhy
-            } catch (t: Throwable) {
-                0
-            }
-            // 每个包都带上原始字节：这样「这个设备的电波到底长什么样」随时能查
-            val rawHex = rawHexOf(merged)
             handler.post {
                 try {
-                    onResult(mac, name, rssi, frame, rawHex, legacy, phyOfPacket)
+                    onResult(mac, name, rssi, frame)
                 } catch (t: Throwable) {
                     Log.w(TAG, "处理扫描结果出错", t)
                 }
@@ -296,10 +269,6 @@ class BleScanner(
      * 和 getAdvertisingDataMap()。但系统框架里的 ScanRecord 保留了隐藏的 getScanResponse()，
      * native 层创建 ScanRecord 时就是按 (广播数据, 扫描响应) 两个数组传进去的。
      * 这里用反射拿：拿不到就退化成只有广播数据，绝不因此崩。
-     *
-     * 为什么重要：Windows 的 WinRT 会把广播数据和扫描响应合并上报，Android 分成两半。
-     * 这个信标把 iBeacon 厂商段和设备名分成了两个广播 PDU 发，
-     * 只要手机只拿到 ADV 那半，iBeacon 帧就永远解不出来。
      */
     private fun scanResponseOf(record: ScanRecord?): ByteArray? {
         if (record == null) return null
@@ -337,27 +306,7 @@ class BleScanner(
                 i += 1 + len
             }
             null
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
-    /** 原始广播字节的十六进制（最多 64 字节），排查用 */
-    private fun rawHexOf(raw: ByteArray?): String? {
-        return try {
-            if (raw == null || raw.isEmpty()) return null
-            val sb = StringBuilder()
-            var i = 0
-            val n = if (raw.size < 64) raw.size else 64
-            while (i < n) {
-                if (i > 0) sb.append(' ')
-                val v = raw[i].toInt() and 0xFF
-                sb.append(HEX_CHARS[v shr 4])
-                sb.append(HEX_CHARS[v and 0x0F])
-                i++
-            }
-            sb.toString()
-        } catch (t: Throwable) {
+        } catch (e: Throwable) {
             null
         }
     }
@@ -373,6 +322,5 @@ class BleScanner(
 
     companion object {
         private const val TAG = "BleScanner"
-        private val HEX_CHARS = "0123456789ABCDEF".toCharArray()
     }
 }

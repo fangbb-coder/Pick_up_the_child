@@ -2,11 +2,6 @@
 
 package com.fbb.pickup.ui
 
-import android.bluetooth.BluetoothManager
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,13 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +25,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,13 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.fbb.pickup.core.BeaconLiveState
 import com.fbb.pickup.core.DistanceModel
 import com.fbb.pickup.core.ProximityConfig
 import com.fbb.pickup.data.AppFlags
 import com.fbb.pickup.data.Binding
-import com.fbb.pickup.ble.GattProbe
 import com.fbb.pickup.diag.CrashLog
 import com.fbb.pickup.engine.Engine
 
@@ -69,11 +59,8 @@ fun SettingsScreen(
     onFlagsChange: (AppFlags) -> Unit,
 ) {
     val ctx = LocalContext.current
-    var macText by remember { mutableStateOf(flags.targetMacs) }
     var showManual by remember { mutableStateOf(false) }
-    var manualTarget by remember { mutableStateOf("01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933") }
-    var manualPrefill by remember { mutableStateOf("01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933") }
-    LaunchedEffect(manualPrefill) { manualTarget = manualPrefill }
+    var manualTarget by remember { mutableStateOf("") }
     var manualName by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
     LazyColumn(
@@ -110,26 +97,15 @@ fun SettingsScreen(
                 OutlinedButton(onClick = { showManual = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("手动输入绑定串")
                 }
-                OutlinedButton(
-                    onClick = {
-                        manualPrefill = flags.targetMacs.split(',').firstOrNull { it.isNotBlank() }?.trim()?.uppercase()
-                            ?: ""
-                        showManual = true
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("按候选 MAC 绑定（推荐）")
-                }
                 Text(
-                    "打开后请把信标放在手机旁边 1 米内，几秒内会出现。选一条 → 填名字 → 绑定。",
+                    "扫描列表里找不到时，可以直接把绑定串填进来。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "⚠ 这块信标在手机上扫不到 iBeacon 帧（厂商段在扫描响应里，Android 公开 API 不给）。" +
-                        "所以请用「按候选 MAC 绑定」——MAC 绑定的信标由 GATT 直连读 RSSI，一样能预警。",
+                    "写全 MAC 地址（AA:BB:CC:DD:EE:FF）最稳：只比地址，不依赖信标广播格式。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -208,120 +184,12 @@ fun SettingsScreen(
                 SwitchRow("打开 App 自动开始监听", flags.monitorOnLaunch) {
                     v -> onFlagsChange(flags.copy(monitorOnLaunch = v))
                 }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                SwitchRow("定向监听（只扫已绑定的信标）", flags.targetedScan) {
-                    v -> onFlagsChange(flags.copy(targetedScan = v))
-                }
-                Text(
-                    "默认关闭。打开后监听只上报已绑定信标的 MAC。" +
-                        "如果这台手机在全量扫描里看不到信标、定向扫描却能看到，就开这个。" +
-                        "改完需要在仪表盘上停止再启动监听才生效。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
         item {
-            SectionCard("扫描范围（排查用）") {
-                Text(
-                    "当前：" + scanModeText(flags.scanMode),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = (flags.scanMode and 1) != 0,
-                        onClick = { onFlagsChange(flags.copy(scanMode = flags.scanMode xor 1)) },
-                        label = { Text("传统") },
-                    )
-                    FilterChip(
-                        selected = (flags.scanMode and 2) != 0,
-                        onClick = { onFlagsChange(flags.copy(scanMode = flags.scanMode xor 2)) },
-                        label = { Text("扩展") },
-                    )
-                    FilterChip(
-                        selected = (flags.scanMode and 4) != 0,
-                        onClick = { onFlagsChange(flags.copy(scanMode = flags.scanMode xor 4)) },
-                        label = { Text("编码PHY") },
-                    )
-                    FilterChip(
-                        selected = (flags.scanMode and 8) != 0,
-                        onClick = { onFlagsChange(flags.copy(scanMode = flags.scanMode xor 8)) },
-                        label = { Text("定向MAC") },
-                    )
-                }
-                OutlinedTextField(
-                    value = macText,
-                    onValueChange = { macText = it },
-                    label = { Text("候选 MAC（逗号分隔，定向扫描与 GATT 探测都用它）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        onFlagsChange(flags.copy(targetMacs = macText.trim()))
-                    }) { Text("保存候选 MAC") }
-                    OutlinedButton(onClick = {
-                        val macs = macText.split(',').map { it.trim().uppercase() }
-                            .filter { it.isNotEmpty() }
-                        GattProbe(ctx, macs) { line -> Engine.noteGattReport(line) }.start()
-                    }) { Text("GATT 连通性测试") }
-                }
-                Text(
-                    "定向扫描走控制器层地址过滤；GATT 测试是直接连上去读 RSSI——" +
-                        "扫描收不到某个信标时，这是唯一还能拿到信号强度的办法。" +
-                        "跑完点上面的「复制扫描诊断」就能看到结果。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "可以多选，每个开关对应一个并行扫描器：" +
-                        "传统广播 / BLE 5.0 扩展广播 / 编码 PHY / 定向 MAC（只扫已绑定的地址）。" +
-                        "诊断里会分别给出每个扫描器的包数、传统/扩展分布和 PHY 分布。" +
-                        "如果某个开关一开就别人的包都收不到，把它关掉即可。" +
-                        "改完要在仪表盘上停止再启动监听才生效。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        item {
-            SectionCard("诊断") {
+            SectionCard("故障记录") {
                 var crashText by remember { mutableStateOf(CrashLog.last(ctx)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        val extra = buildString {
-                            append("权限: ")
-                            append(
-                                requiredPermissions().joinToString(", ") { p ->
-                                    p.substringAfterLast('.') + "=" +
-                                        if (ContextCompat.checkSelfPermission(ctx, p) ==
-                                            PackageManager.PERMISSION_GRANTED
-                                        ) "已授" else "未授"
-                                }
-                            )
-                            append("\n蓝牙开关: ")
-                            append(
-                                runCatching {
-                                    val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-                                    bm?.adapter?.isEnabled?.toString() ?: "未知"
-                                }.getOrDefault("未知")
-                            )
-                            append("\n监听中: ").append(Engine.monitoring.value)
-                            append("  扫描模式: ").append(scanModeText(Engine.flags.value.scanMode))
-                        }
-                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("BLE 诊断", Engine.diagnosticText(extra)))
-                    }) { Text("复制扫描诊断") }
-                }
-                Text(
-                    "扫描诊断 = 广播包计数 + 绑定串 + 最近 30 条原始广播字节，" +
-                        "粘回来我就能直接判断这台手机到底收到了什么。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (crashText.isBlank()) {
                     Text("没有记录到崩溃。", style = MaterialTheme.typography.bodyMedium)
                 } else {
@@ -331,16 +199,10 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("crash", crashText))
-                        }) { Text("复制") }
-                        TextButton(onClick = {
-                            CrashLog.clear(ctx)
-                            crashText = ""
-                        }) { Text("清除") }
-                    }
+                    TextButton(onClick = {
+                        CrashLog.clear(ctx)
+                        crashText = ""
+                    }) { Text("清除") }
                 }
             }
         }
@@ -355,8 +217,8 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "扫描列表里找不到时，可以直接把绑定串填进来。" +
-                            "写全 UUID + major + minor 最稳（也就是信标上的那串三元组）。",
+                        "填信标的 MAC 地址（AA:BB:CC:DD:EE:FF），" +
+                            "或 iBeacon 的 UUID:大端:小端 三元组。",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
@@ -432,15 +294,6 @@ private fun LabeledSlider(
             steps = steps,
         )
     }
-}
-
-private fun scanModeText(mask: Int): String {
-    val parts = ArrayList<String>()
-    if ((mask and 1) != 0) parts.add("传统广播")
-    if ((mask and 2) != 0) parts.add("扩展广播")
-    if ((mask and 4) != 0) parts.add("编码PHY")
-    if ((mask and 8) != 0) parts.add("定向MAC")
-    return if (parts.isEmpty()) "全关（App 会退回只跑传统广播）" else parts.joinToString(" + ")
 }
 
 @Composable
