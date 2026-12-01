@@ -137,6 +137,7 @@ class Store(context: Context) {
             monitorOnLaunch = prefs.getBoolean(KEY_AUTO, true),
             targetedScan = prefs.getBoolean(KEY_TARGETED, false),
             scanMode = prefs.getInt(KEY_SCANMODE_V2, 15),
+            targetMacs = prefs.getString(KEY_TARGETMACS, "D9:4B:54:01:1C:01") ?: "",
         )
     }
 
@@ -147,6 +148,7 @@ class Store(context: Context) {
             .putBoolean(KEY_AUTO, f.monitorOnLaunch)
             .putBoolean(KEY_TARGETED, f.targetedScan)
             .putInt(KEY_SCANMODE, f.scanMode)
+            .putString(KEY_TARGETMACS, f.targetMacs)
             .apply()
     }
 
@@ -163,5 +165,6 @@ class Store(context: Context) {
         const val KEY_TARGETED = "targeted"
         const val KEY_SCANMODE = "scanmode"
         const val KEY_SCANMODE_V2 = "scanmode_v2"
+        const val KEY_TARGETMACS = "targetmacs"
     }
 }

@@ -46,4 +46,10 @@ data class AppFlags(
      *  3 = 两种都开（两个扫描器并行）
      */
     val scanMode: Int = 15,
+    /**
+     * 定向扫描用的候选 MAC（逗号分隔）。
+     * 必须能手填：UUID 绑定只有在帧匹配成功后才记得地址，
+     * 而帧从没匹配成功时就拿不到地址 —— 死循环。
+     */
+    val targetMacs: String = "D9:4B:54:01:1C:01",
 )

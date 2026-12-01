@@ -36,11 +36,13 @@ class ProximityService : Service() {
         // 鸿蒙上这个信标的帧可能解析不出来，但 BLE 地址任何 ROM 都会上报——
         // 在场判定靠地址，帧只用来确认身份。之前这里过滤成 iBeaconOnly=true，
         // 帧一出不来就等于彻底看不见信标。
-        val macs = if (Engine.flags.value.targetedScan) {
-            Engine.boundMacs.value.toList()
-        } else {
-            emptyList()
-        }
+        // 定向扫描的地址来源：手动候选列表 + 绑定里已确认过的地址。
+        // 必须包含手填的候选：UUID 绑定只有在帧匹配成功后才记得地址，
+        // 而帧从没匹配成功时 bindingMac 是空的 —— 只能靠手填打破这个死循环。
+        val macs = (Engine.boundMacs.value.toList() +
+            Engine.flags.value.targetMacs.split(',').map { it.trim().uppercase() })
+            .filter { it.isNotEmpty() }
+            .distinct()
         // 扫描范围三档（设置里可切）：
         //  0 平台默认 —— 不动 setLegacy，实测最稳（能稳定收到上千个包）
         //  1 只收传统广播

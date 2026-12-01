@@ -116,6 +116,7 @@ object Engine {
     private var statPackets = 0L
     private var statFrames = 0L
     private var statMatched = 0L
+    private var statGattSamples = 0L
     private var lastStatsPublish = 0L
 
     private val trackers = LinkedHashMap<String, Tracker>()
@@ -216,6 +217,14 @@ object Engine {
     /** 各扫描器来源分别计数：分辨「扩展扫描器拿到了信标」和「扩展扫描器把传统扫描器搞挂了」 */
     private val sourcePackets = LinkedHashMap<String, Long>()
 
+    /** GATT 直连探测的结果（扫描收不到时的兜底路径） */
+    private val _gattReport = MutableStateFlow<List<String>>(emptyList())
+    val gattReport = _gattReport.asStateFlow()
+
+    fun noteGattReport(line: String) {
+        _gattReport.value = (_gattReport.value + line).takeLast(15)
+    }
+
     /** 传统广播 vs BLE 5.0 扩展广播 的包数 */
     private val advKindPackets = LinkedHashMap<String, Long>()
 
@@ -293,6 +302,28 @@ object Engine {
         _recentPackets.value = packetLog.toList()
     }
 
+    /**
+     * GATT 直连读到的 RSSI：走和扫描完全一样的匹配与判定逻辑。
+     * 这样「扫不到但连得上」的设备也能正常触发接近预警。
+     */
+    fun onRssiSample(mac: String, rssi: Int) {
+        val now = System.currentTimeMillis()
+        statGattSamples++
+        var touched = false
+        _bindings.value.forEach { b ->
+            if (!b.enabled) return@forEach
+            val hit = when (val target = b.target) {
+                is BeaconTarget.Mac -> target.matches(null, mac)
+                is BeaconTarget.IBeacon -> bindingMac[b.id]?.equals(mac.uppercase()) == true
+            }
+            if (!hit) return@forEach
+            val t = trackers.getOrPut(b.id) { Tracker() }
+            handleSample(t, b, now, rssi)
+            touched = true
+        }
+        if (touched) rebuildStates()
+    }
+
     /** 每秒调用：检查失联超时 */
     fun tick(now: Long) {
         var changed = false
@@ -358,6 +389,10 @@ object Engine {
         } else {
             sourcePackets.forEach { (k, v) -> sb.append(k).append("：").append(v).append(" 包").append('\n') }
         }
+        sb.append("--- GATT 直连探测 ---").append('\n')
+        sb.append("GATT 采样 ").append(statGattSamples).append(" 次").append('\n')
+        val gr = _gattReport.value
+        if (gr.isEmpty()) sb.append("(还没跑过)").append('\n') else gr.forEach { sb.append(it).append('\n') }
         sb.append("--- 目标核查 ---").append('\n')
         _bindings.value.forEach { b ->
             val mac = when (val t = b.target) {

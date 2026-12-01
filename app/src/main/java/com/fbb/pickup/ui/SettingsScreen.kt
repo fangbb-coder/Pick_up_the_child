@@ -48,6 +48,7 @@ import com.fbb.pickup.core.DistanceModel
 import com.fbb.pickup.core.ProximityConfig
 import com.fbb.pickup.data.AppFlags
 import com.fbb.pickup.data.Binding
+import com.fbb.pickup.ble.GattProbe
 import com.fbb.pickup.diag.CrashLog
 import com.fbb.pickup.engine.Engine
 
@@ -66,6 +67,8 @@ fun SettingsScreen(
     onConfigChange: (ProximityConfig) -> Unit,
     onFlagsChange: (AppFlags) -> Unit,
 ) {
+    val ctx = LocalContext.current
+    var macText by remember { mutableStateOf(flags.targetMacs) }
     var showManual by remember { mutableStateOf(false) }
     var manualTarget by remember { mutableStateOf("01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933") }
     var manualName by remember { mutableStateOf("") }
@@ -229,6 +232,30 @@ fun SettingsScreen(
                         label = { Text("定向MAC") },
                     )
                 }
+                OutlinedTextField(
+                    value = macText,
+                    onValueChange = { macText = it },
+                    label = { Text("候选 MAC（逗号分隔，定向扫描与 GATT 探测都用它）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        onFlagsChange(flags.copy(targetMacs = macText.trim()))
+                    }) { Text("保存候选 MAC") }
+                    OutlinedButton(onClick = {
+                        val macs = macText.split(',').map { it.trim().uppercase() }
+                            .filter { it.isNotEmpty() }
+                        GattProbe(ctx, macs) { line -> Engine.noteGattReport(line) }.start()
+                    }) { Text("GATT 连通性测试") }
+                }
+                Text(
+                    "定向扫描走控制器层地址过滤；GATT 测试是直接连上去读 RSSI——" +
+                        "扫描收不到某个信标时，这是唯一还能拿到信号强度的办法。" +
+                        "跑完点上面的「复制扫描诊断」就能看到结果。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(
                     "可以多选，每个开关对应一个并行扫描器：" +
                         "传统广播 / BLE 5.0 扩展广播 / 编码 PHY / 定向 MAC（只扫已绑定的地址）。" +
@@ -243,7 +270,6 @@ fun SettingsScreen(
 
         item {
             SectionCard("诊断") {
-                val ctx = LocalContext.current
                 var crashText by remember { mutableStateOf(CrashLog.last(ctx)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
