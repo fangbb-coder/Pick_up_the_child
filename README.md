@@ -165,6 +165,37 @@ application: icon='res/mipmap-mdpi-v4/ic_launcher.png'
 
 ---
 
+## 7.8.1 卓易通图标的第二处补强（2026-12-01）
+
+改图标位图之后真机仍不显示，于是按第二条线索排查：**容器怎么读图标**。
+
+### 补强一：activity 级也声明 icon
+
+AOSP 的 __BT__PackageManager.getActivityIcon()__BT__ 有回退链 —— activity 没写 icon 就用
+application 的。但容器自己实现这套逻辑时经常漏掉回退：直接读 __BT__activityInfo.icon__BT__，
+读到 0 就当成「没有图标」，渲染成空白。
+
+原来的清单里 icon 只写在 __BT__<application>__BT__ 上，__BT__<activity>__BT__ 是空的 —— 正好踩中。
+已在 __BT__<activity>__BT__ 上补上 __BT__android:icon__BT__ / __BT__android:roundIcon__BT__ / __BT__android:label__BT__。
+
+打包后验证（aapt2 badging）：
+
+__BT____BT____BT__
+修复前: launchable-activity: name='com.fbb.pickup.MainActivity'  label='' icon=''
+修复后: launchable-activity: name='com.fbb.pickup.MainActivity'  label='接孩子' icon='res/mipmap-mdpi-v4/ic_launcher.png'
+__BT____BT____BT__
+
+### 补强二：BLUETOOTH_SCAN 不声明 neverForLocation
+
+去掉 __BT__android:usesPermissionFlags="neverForLocation"__BT__，位置权限从「保险」变成硬要求：
+系统按「需要位置才放行扫描」处理，缺 __BT__ACCESS_FINE_LOCATION__BT__ 就收不到广播包。
+
+运行时本来就无条件申请 __BT__ACCESS_FINE_LOCATION__BT__（见 __BT__App.kt requiredPermissions()__BT__），
+所以 Kotlin 代码一行不用改。
+
+> ⚠️ **真机必须把系统「位置信息」总开关打开**，否则收不到任何广播包。
+
+---
 ## 7.9 已移除的调试功能
 
 排查阶段用过的诊断入口已从界面和代码里清掉，避免日常使用时被干扰：

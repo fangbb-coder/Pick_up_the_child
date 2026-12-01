@@ -197,8 +197,9 @@ fun requiredPermissions(): Array<String> {
         list.add(Manifest.permission.BLUETOOTH_SCAN)
         list.add(Manifest.permission.BLUETOOTH_CONNECT)
     }
-    // 鸿蒙这类定制系统上，BLE 扫描结果有时还要「位置信息」权限才吐数据。
-    // Android 12+ 靠 neverForLocation 不需要它，但多申请一个不亏，拒绝了也不影响扫描。
+    // 位置权限是硬要求：清单里 BLUETOOTH_SCAN 没有声明 neverForLocation，
+    // 所以系统按「要位置才能扫」处理 —— 不给 ACCESS_FINE_LOCATION 就收不到广播包。
+    // 鸿蒙这类定制系统同样如此。用户须在系统设置里打开「位置信息」总开关。
     list.add(Manifest.permission.ACCESS_FINE_LOCATION)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         list.add(Manifest.permission.POST_NOTIFICATIONS)
