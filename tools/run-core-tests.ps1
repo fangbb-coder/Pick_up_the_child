@@ -41,6 +41,7 @@ $cp = "$core\build\classes\kotlin\test;$core\build\classes\kotlin\main;$core\bui
 $classes = @(
     'com.fbb.pickup.core.IBeaconParserTest',
     'com.fbb.pickup.core.BeaconTargetTest',
+    'com.fbb.pickup.core.BindingMatcherTest',
     'com.fbb.pickup.core.RssiFilterTest',
     'com.fbb.pickup.core.DistanceModelTest',
     'com.fbb.pickup.core.ProximityStateMachineTest',

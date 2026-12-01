@@ -2,6 +2,7 @@ package com.fbb.pickup.engine
 
 import com.fbb.pickup.core.BeaconLiveState
 import com.fbb.pickup.core.BeaconTarget
+import com.fbb.pickup.core.BindingMatcher
 import com.fbb.pickup.core.DistanceModel
 import com.fbb.pickup.core.DiscoveredDevice
 import com.fbb.pickup.core.IBeaconFrame
@@ -101,7 +102,18 @@ object Engine {
     private val _boundMacs = MutableStateFlow<Set<String>>(emptySet())
     val boundMacs = _boundMacs.asStateFlow()
 
-    private var statPackets = 0L
+    /**
+     * 状态锁。
+     *
+     * 广播包来自两个扫描器（各自一条 Binder 回调线程），GATT 采样来自蓝牙回调线程，
+     * tick() 来自服务协程 —— 三个来源同时读写 trackers/found/bindingMac。
+     * 这些是 LinkedHashMap/HashMap，并发扩容时可能读到脏数据甚至死循环。
+     * 所有对这三个容器的访问都在这个锁内完成。
+     */
+    private val lock = Any()
+
+    /** 广播包计数：两个扫描器并发自增，用原子变量避免丢计数 */
+    private val statPackets = java.util.concurrent.atomic.AtomicLong(0)
 
     private val trackers = LinkedHashMap<String, Tracker>()
     private val found = LinkedHashMap<String, DiscoveryItem>()
@@ -126,12 +138,14 @@ object Engine {
     }
 
     fun setBindings(list: List<Binding>) {
-        _bindings.value = list
-        store.saveBindings(list)
-        trackers.keys.retainAll(list.map { it.id }.toSet())
-        bindingMac.keys.retainAll(list.map { it.id }.toSet())
-        publishBoundMacs()
-        rebuildStates()
+        synchronized(lock) {
+            _bindings.value = list
+            store.saveBindings(list)
+            trackers.keys.retainAll(list.map { it.id }.toSet())
+            bindingMac.keys.retainAll(list.map { it.id }.toSet())
+            publishBoundMacs()
+            rebuildStates()
+        }
     }
 
     fun addBinding(binding: Binding) {
@@ -191,15 +205,19 @@ object Engine {
     }
 
     fun startDiscovery() {
-        found.clear()
-        discoveryActive = true
-        lastDiscoveryPublish = 0L
-        _discovered.value = emptyList()
+        synchronized(lock) {
+            found.clear()
+            discoveryActive = true
+            lastDiscoveryPublish = 0L
+            _discovered.value = emptyList()
+        }
     }
 
     fun stopDiscovery() {
-        discoveryActive = false
-        publishDiscovery(force = true)
+        synchronized(lock) {
+            discoveryActive = false
+            publishDiscovery(force = true)
+        }
     }
 
     /**
@@ -215,30 +233,36 @@ object Engine {
         frame: IBeaconFrame?,
     ) {
         val now = System.currentTimeMillis()
-        statPackets++
-        if (statPackets % 20L == 0L || statPackets == 1L) {
-            _scanStats.value = ScanStats(packets = statPackets)
+        val count = statPackets.incrementAndGet()
+        if (count % 20L == 0L || count == 1L) {
+            _scanStats.value = ScanStats(packets = count)
         }
-        if (discoveryActive) updateDiscovery(mac, name, rssi, frame, now)
 
-        // 匹配：MAC 模式只看地址；iBeacon 模式先看帧，帧解不出来时退回用已确认过的地址
+        var macsChanged = false
         var touched = false
-        _bindings.value.forEach { b ->
-            if (!b.enabled) return@forEach
-            val hit = when (val target = b.target) {
-                is BeaconTarget.Mac -> mac != null && target.matches(null, mac)
-                is BeaconTarget.IBeacon ->
-                    target.matches(frame, mac) ||
-                        (mac != null && bindingMac[b.id]?.equals(mac.uppercase()) == true)
+        synchronized(lock) {
+            if (discoveryActive) updateDiscovery(mac, name, rssi, frame, now)
+
+            // 匹配规则统一走 core 的 BindingMatcher（纯函数，core 里有一整套测试）
+            _bindings.value.forEach { b ->
+                if (!b.enabled) return@forEach
+                val target = b.target
+                val hit = BindingMatcher.matches(target, frame, mac, bindingMac[b.id])
+                if (!hit) return@forEach
+                BindingMatcher.confirmMac(target, frame, mac)?.let { key ->
+                    if (bindingMac[b.id] != key) {
+                        bindingMac[b.id] = key
+                        macsChanged = true
+                    }
+                }
+                val t = trackers.getOrPut(b.id) { Tracker() }
+                handleSample(t, b, now, rssi)
+                touched = true
             }
-            if (!hit) return@forEach
-            if (mac != null) bindingMac[b.id] = mac.uppercase()
-            val t = trackers.getOrPut(b.id) { Tracker() }
-            handleSample(t, b, now, rssi)
-            touched = true
+            // 只在绑定地址真的变了才重算集合 —— 现场上百个包/秒，每次都重建 Set 是纯浪费
+            if (macsChanged) publishBoundMacs()
+            if (touched) rebuildStates()
         }
-        publishBoundMacs()
-        if (touched) rebuildStates()
     }
 
     /**
@@ -248,32 +272,33 @@ object Engine {
     fun onRssiSample(mac: String, rssi: Int) {
         val now = System.currentTimeMillis()
         var touched = false
-        _bindings.value.forEach { b ->
-            if (!b.enabled) return@forEach
-            val hit = when (val target = b.target) {
-                is BeaconTarget.Mac -> target.matches(null, mac)
-                is BeaconTarget.IBeacon -> bindingMac[b.id]?.equals(mac.uppercase()) == true
+        synchronized(lock) {
+            _bindings.value.forEach { b ->
+                if (!b.enabled) return@forEach
+                val hit = BindingMatcher.matches(b.target, null, mac, bindingMac[b.id])
+                if (!hit) return@forEach
+                val t = trackers.getOrPut(b.id) { Tracker() }
+                handleSample(t, b, now, rssi)
+                touched = true
             }
-            if (!hit) return@forEach
-            val t = trackers.getOrPut(b.id) { Tracker() }
-            handleSample(t, b, now, rssi)
-            touched = true
+            if (touched) rebuildStates()
         }
-        if (touched) rebuildStates()
     }
 
     /** 每秒调用：检查失联超时 */
     fun tick(now: Long) {
         var changed = false
-        _bindings.value.forEach { b ->
-            val t = trackers[b.id] ?: return@forEach
-            t.machine.checkStale(now)?.let { ev ->
-                t.present = false
-                publish(b, ev)
-                changed = true
+        synchronized(lock) {
+            _bindings.value.forEach { b ->
+                val t = trackers[b.id] ?: return@forEach
+                t.machine.checkStale(now)?.let { ev ->
+                    t.present = false
+                    publish(b, ev)
+                    changed = true
+                }
             }
+            if (changed) rebuildStates()
         }
-        if (changed) rebuildStates()
     }
 
     fun summary(): String {
@@ -336,7 +361,7 @@ object Engine {
         }
     }
 
-    /** 把已确认的地址同步给界面与服务 */
+    /** 把已确认的地址同步给界面与服务。调用方必须已持有 lock。 */
     private fun publishBoundMacs() {
         val macs = LinkedHashSet<String>()
         _bindings.value.forEach { b ->
@@ -354,6 +379,7 @@ object Engine {
         store.saveRecords(list)
     }
 
+    /** 调用方必须已持有 lock。 */
     private fun updateDiscovery(
         mac: String?,
         name: String?,

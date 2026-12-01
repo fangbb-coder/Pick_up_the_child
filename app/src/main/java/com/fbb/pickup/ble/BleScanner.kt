@@ -29,8 +29,9 @@ import com.fbb.pickup.core.IBeaconParser
  *    getDeviceName() / getAddress() 在 Android 12+ 和鸿蒙上需要 BLUETOOTH_CONNECT，
  *    缺权限抛 SecurityException；扫描回调跑在 Binder 线程，未捕获异常会直接杀掉进程。
  *
- * 3. **拿不到 MAC 也能用**。iBeacon 的 UUID/major/minor 不需要任何权限，
- *    按信标绑定不受 BLUETOOTH_CONNECT 影响。
+ * 3. **MAC 读不到就是读不到，不糊弄**。绑定只认 BLE 地址，而读地址要
+ *    BLUETOOTH_CONNECT 权限（Android 12+ 的「附近设备」）。缺权限时地址为 null，
+ *    界面直接提示去授权，而不是绑一个永远不响的项。
  */
 class BleScanner(
     private val context: Context,
@@ -46,6 +47,15 @@ class BleScanner(
      *  false = 同时收 BLE 5.0 扩展广播
      */
     private val legacyOnly: Boolean? = null,
+    /**
+     * 扫描模式。默认 LOW_LATENCY：
+     * 这块信标的实测广播间隔中位数 1.52 秒、p90 达 2.73 秒，
+     * LOW_POWER 的 5 秒扫描窗口会漏掉大部分广播包 —— 而漏包 = 漏预警，
+     * 所以不能用「省电模式 + 偶尔扫一下」的做法。
+     *
+     * 省电靠别的地方（少开扫描器、GATT 直连代替轮询），不靠降扫描档位。
+     */
+    private val scanMode: Int = ScanSettings.SCAN_MODE_LOW_LATENCY,
 ) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -119,7 +129,7 @@ class BleScanner(
      */
     private fun buildSettings(legacyOnly: Boolean?): ScanSettings {
         val builder = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(scanMode)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .setReportDelay(0L)
         if (legacyOnly != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -168,18 +178,19 @@ class BleScanner(
 
     private fun handle(result: ScanResult) {
         try {
-            // 关键：广播数据(ADV) + 扫描响应(SCAN_RSP) 合并。
-            // Android 的 ScanRecord.getBytes() 只给广播数据，扫描响应在 getScanResponse() 里单独一份；
-            // Windows 的 WinRT 会把两者合并上报。所以同一个信标 PC 上能解出 UUID，手机上解不出——
-            // 十有八九是这个信标把 iBeacon 厂商段放在了扫描响应里。
-            val merged = mergedBytesOf(result.scanRecord)
-            val frame = parseFrame(result.scanRecord, merged)
+            // 只用公开 API 给的广播数据(ADV)。
+            // 早先这里还反射调过隐藏的 getScanResponse() 想拿扫描响应(SCAN_RSP)，
+            // 但在卓易通容器里那个方法根本不存在，帧照样解析不出来 —— 而绑定早就改成
+            // 只认 MAC 地址，iBeacon 帧只是附加信息。所以这整段隐藏 API 反射删掉：
+            // 不碰非 SDK 接口，也少一处静默降级。
+            val adv = safeAdvBytes(result.scanRecord)
+            val frame = parseFrame(result.scanRecord)
             // 监听模式只要信标帧，其余设备直接丢
             if (iBeaconOnly && frame == null) return
             val mac = safeAddress(result)
             // 设备名优先从合并字节里取：厂商常把名字也放在扫描响应里，
             // 而 BluetoothRecord.getDeviceName() 只看广播数据，会取不到。
-            val name = nameFromBytes(merged) ?: safeRecordName(result) ?: safeDeviceName(result)
+            val name = nameFromBytes(adv) ?: safeRecordName(result) ?: safeDeviceName(result)
             val rssi = result.rssi
             handler.post {
                 try {
@@ -215,11 +226,11 @@ class BleScanner(
 
     /**
      * 三级解析，逐级放宽：
-     *  ① 系统按标准给了 Apple 厂商段
-     *  ② 按标准 AD 结构遍历
+     *  ① 系统按标准给了 Apple 厂商段（公开 API，系统会把扫描响应也并进这张表）
+     *  ② 按标准 AD 结构遍历广播数据
      *  ③ 不管结构，全字节扫 02 15 标记（鸿蒙这类系统上报格式可能不标准）
      */
-    private fun parseFrame(record: ScanRecord?, merged: ByteArray?): IBeaconFrame? {
+    private fun parseFrame(record: ScanRecord?): IBeaconFrame? {
         return try {
             if (record != null) {
                 val data = record.manufacturerSpecificData
@@ -228,57 +239,24 @@ class BleScanner(
                     val f = IBeaconParser.parseManufacturerData(bytes)
                     if (f != null) return f
                 }
+                val adv = safeAdvBytes(record)
+                if (adv != null && adv.isNotEmpty()) {
+                    IBeaconParser.parseScanRecord(adv)?.let { return it }
+                    IBeaconParser.parseLoose(adv)?.let { return it }
+                }
             }
-            if (merged != null) {
-                val structured = IBeaconParser.parseScanRecord(merged)
-                if (structured != null) return structured
-                IBeaconParser.parseLoose(merged)
-            } else {
-                null
-            }
+            null
         } catch (t: Throwable) {
             Log.w(TAG, "解析广播帧出错", t)
             null
         }
     }
 
-    /**
-     * 广播数据(ADV) + 扫描响应(SCAN_RSP) 合并成一段完整字节。
-     *
-     * Android 的 ScanRecord 把它俩分成两个字段：getBytes() 只有广播数据，
-     * getScanResponse() 才是扫描响应。厂商把 iBeacon 厂商段放进扫描响应时，
-     * 只读 getBytes() 就等于永远看不见那个信标。
-     */
-    private fun mergedBytesOf(record: ScanRecord?): ByteArray? {
-        if (record == null) return null
-        val adv: ByteArray? = try {
-            record.bytes
-        } catch (e: Throwable) {
-            null
-        }
-        val rsp: ByteArray? = scanResponseOf(record)
-        if (adv == null || adv.isEmpty()) return rsp
-        if (rsp == null || rsp.isEmpty()) return adv
-        return adv + rsp
-    }
-
-    /**
-     * 取扫描响应(SCAN_RSP)。
-     *
-     * Android 的公开 SDK 里没有这个访问口：le.ScanRecord 只有 getBytes()（广播数据）
-     * 和 getAdvertisingDataMap()。但系统框架里的 ScanRecord 保留了隐藏的 getScanResponse()，
-     * native 层创建 ScanRecord 时就是按 (广播数据, 扫描响应) 两个数组传进去的。
-     * 这里用反射拿：拿不到就退化成只有广播数据，绝不因此崩。
-     */
-    private fun scanResponseOf(record: ScanRecord?): ByteArray? {
-        if (record == null) return null
-        return try {
-            val m = record.javaClass.getMethod("getScanResponse")
-            val v = m.invoke(record)
-            if (v is ByteArray && v.isNotEmpty()) v else null
-        } catch (t: Throwable) {
-            null
-        }
+    /** 广播数据(ADV)：公开 API，个别 ROM 上会抛异常，按 null 处理 */
+    private fun safeAdvBytes(record: ScanRecord?): ByteArray? = try {
+        record?.bytes
+    } catch (e: Throwable) {
+        null
     }
 
     /** 从合并字节里取设备名：AD 类型 0x09 是完整名，0x08 是截断的短名 */

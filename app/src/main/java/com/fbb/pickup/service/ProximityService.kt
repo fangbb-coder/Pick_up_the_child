@@ -119,6 +119,9 @@ class ProximityService : Service() {
             .filter { it.enabled }
             .mapNotNull { (it.target as? BeaconTarget.Mac)?.mac?.uppercase() }
             .distinct()
+        // 注意：不能在遍历 gattMonitors 的同时 remove —— ArrayList 的迭代器会抛
+        // ConcurrentModificationException，而这个协程跑在 Dispatchers.Default 上、
+        // 没有异常处理器，会直接带崩进程。先收集再删除。
         val current = gattMonitors.map { it.mac }
         for (m in wanted) {
             if (current.contains(m)) continue
@@ -131,12 +134,11 @@ class ProximityService : Service() {
             gattMonitors.add(monitor)
             monitor.start()
         }
-        for (mon in gattMonitors) {
-            if (!wanted.contains(mon.mac)) {
-                mon.stop()
-                gattMonitors.remove(mon)
-                Engine.noteGattState(mon.mac, "已解绑")
-            }
+        val stale = gattMonitors.filter { !wanted.contains(it.mac) }
+        stale.forEach { mon ->
+            mon.stop()
+            gattMonitors.remove(mon)
+            Engine.noteGattState(mon.mac, "已解绑")
         }
     }
 

@@ -1,9 +1,11 @@
 package com.fbb.pickup.core
 
 /**
- * 绑定目标。两种模式：
- *  - IBeacon：UUID 全等，major/minor 填了才比
- *  - Mac：只比 6 字节地址
+ * 绑定目标。
+ *
+ * 现在只有 MAC 一种模式：
+ *  - Mac：比 6 字节地址（新建绑定的唯一入口）
+ *  - IBeacon：历史遗留，只为读回旧版本存下的绑定，不再作为新建绑定的入口
  */
 sealed class BeaconTarget {
 
@@ -49,12 +51,28 @@ sealed class BeaconTarget {
         private val MAC_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
         /**
-         * 解析绑定串：
-         *  AA:BB:CC:DD:EE:FF                            -> MAC 模式
-         *  01122334-4556-6778-899A-ABBCCDDEEFF0          -> UUID 模式（不限定 major/minor，会匹配所有同 UUID 信标）
-         *  01122334-4556-6778-899A-ABBCCDDEEFF0:20000:933 -> UUID + major + minor（推荐）
+         * 解析**新建绑定**用的绑定串：只认 MAC 地址（AA:BB:CC:DD:EE:FF）。
+         *
+         * 为什么不再支持 UUID + major + minor：
+         * 这块 EW-BCN05L 把 iBeacon 厂商段放在扫描响应(SCAN_RSP)里，
+         * 而 Android 公开扫描 API 只给广播数据(ADV)，本机永远解析不出 iBeacon 帧。
+         * 按 UUID 绑定等于绑上一个「永远不会命中」的静默失效项，比不绑还糟。
+         * 只比地址，反而是这台手机上唯一真正能预警的路子。
          */
         fun parse(raw: String): BeaconTarget? {
+            val s = raw.trim()
+            if (s.isEmpty()) return null
+            if (!MAC_REGEX.matches(s)) return null
+            return Mac(s.uppercase())
+        }
+
+        /**
+         * 解析**存盘里的**绑定串：除了 MAC，也认旧的 UUID 三元组。
+         *
+         * 旧绑定不自动删 —— 删了用户的绑定名就没了。留着并在界面上标出
+         * 「旧绑定方式，本机不会触发」，让用户自己决定解绑重绑。
+         */
+        fun parseStored(raw: String): BeaconTarget? {
             val s = raw.trim()
             if (s.isEmpty()) return null
             if (MAC_REGEX.matches(s)) return Mac(s.uppercase())

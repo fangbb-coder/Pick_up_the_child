@@ -92,18 +92,11 @@ fun AppRoot() {
             granted = granted,
             onRequestPermission = { launcher.launch(needed) },
             onBack = { overlay = null },
-            onBind = { device, name, useUuid ->
-                val frame = device.ibeacon
+            onBind = { device, name ->
+                // 绑定只认 MAC 地址：这台手机上 iBeacon 帧解析不出来，
+                // 按 UUID 绑定等于绑一个永远不会命中的项。
                 val mac = device.mac
-                val target = when {
-                    useUuid && frame != null -> com.fbb.pickup.core.BeaconTarget.IBeacon(
-                        frame.uuid,
-                        frame.major,
-                        frame.minor,
-                    )
-                    mac != null -> com.fbb.pickup.core.BeaconTarget.Mac(mac)
-                    else -> null
-                }
+                val target = if (mac != null) com.fbb.pickup.core.BeaconTarget.Mac(mac) else null
                 if (target != null) {
                     Engine.addBinding(
                         Binding(

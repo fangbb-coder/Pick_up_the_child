@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +51,7 @@ fun ScanScreen(
     granted: Boolean,
     onRequestPermission: () -> Unit,
     onBack: () -> Unit,
-    onBind: (device: DiscoveredDevice, name: String, useUuid: Boolean) -> Unit,
+    onBind: (device: DiscoveredDevice, name: String) -> Unit,
 ) {
     val ctx = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
@@ -87,7 +86,6 @@ fun ScanScreen(
 
     var pending by remember { mutableStateOf<DiscoveredDevice?>(null) }
     var childName by remember { mutableStateOf("") }
-    var useUuid by remember { mutableStateOf(true) }
     // 默认显示全部设备：只看信标时一旦本机没解析出 iBeacon 帧，列表会是空的，看着像坏了
     var onlyBeacon by remember { mutableStateOf(false) }
     var onlyMine by remember { mutableStateOf(false) }
@@ -211,8 +209,6 @@ fun ScanScreen(
                     modifier = Modifier.clickable {
                         pending = d
                         childName = d.displayName
-                        // 没解析出 iBeacon 帧的设备，默认按 MAC 绑（帧不可用时只有这条路）
-                        useUuid = d.isBeacon
                     },
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -227,7 +223,7 @@ fun ScanScreen(
                             Text(d.rssi.toString() + " dBm")
                         }
                         Text(
-                            d.mac ?: "MAC 读不到（缺 BLUETOOTH_CONNECT 权限，不影响按信标绑定）",
+                            d.mac ?: "读不到 MAC 地址（缺「附近设备 / 蓝牙连接」权限，无法绑定）",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         val frame = d.ibeacon
@@ -239,7 +235,7 @@ fun ScanScreen(
                             )
                         } else {
                             Text(
-                                "不是 iBeacon 协议，只能用 MAC 方式绑定（稳定性略差）",
+                                "读不出 iBeacon 帧也能绑 —— 绑定只看 MAC 地址",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -271,38 +267,30 @@ fun ScanScreen(
                         label = { Text("给谁用（孩子的名字）") },
                         singleLine = true,
                     )
-                    // 有 iBeacon 帧：可以按 UUID 绑，也可以按 MAC 绑
-                    // 没有 iBeacon 帧：只能按 MAC 绑 —— 而在场判定本来就看地址，一样能预警
-                    if (device.isBeacon) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = useUuid, onClick = { useUuid = true })
-                            Text("按 iBeacon 绑定（推荐）")
-                        }
-                    }
-                    if (device.canBindByMac) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = !useUuid, onClick = { useUuid = false })
-                            Text("按 MAC 地址绑定（在场判定更可靠）")
-                        }
-                    }
                     Text(
-                        if (device.isBeacon) {
-                            "iBeacon 方式写全了 UUID + major + minor，不会误匹配邻居家同款信标，" +
-                                "而且不依赖蓝牙连接权限。"
-                        } else {
-                            "这台设备没解析出 iBeacon 帧，按 MAC 绑定照样能预警：" +
-                                "在场判定看的是 BLE 地址，iBeacon 帧只用来确认身份。"
-                        },
+                        "按 MAC 地址绑定：只比地址，不依赖信标广播格式，最稳。" +
+                            "（iBeacon 帧在这台手机上解析不出来，按 UUID 绑永远不会触发。）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (device.mac == null) {
+                        Text(
+                            "读不到 MAC 地址，绑不了。" +
+                                "请到系统设置里允许「附近设备 / 蓝牙连接」权限后重试。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val name = childName.trim().ifEmpty { device.displayName }
-                    onBind(device, name, useUuid)
-                }) { Text("绑定") }
+                TextButton(
+                    onClick = {
+                        val name = childName.trim().ifEmpty { device.displayName }
+                        onBind(device, name)
+                    },
+                    enabled = device.mac != null,
+                ) { Text("绑定") }
             },
             dismissButton = {
                 TextButton(onClick = { pending = null }) { Text("取消") }

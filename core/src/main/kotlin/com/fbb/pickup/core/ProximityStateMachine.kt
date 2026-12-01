@@ -15,8 +15,14 @@ enum class ProximityTier(val level: Int) {
 }
 
 data class ProximityConfig(
-    /** 预警档边界：进入这个距离算「接近」（默认 50m） */
-    val warnMeters: Double = 50.0,
+    /**
+     * 预警档边界：进入这个距离算「接近」。
+     *
+     * 默认 20m 而不是 50m：按 A=-61dBm、n=2.2 反算，
+     * 50m 对应 -98.4dBm（多数手机接收不到），20m 对应 -89.6dBm（留 5dB 余量）。
+     * 预警档设成物理上收不到的阈值，等于永远不会触发。
+     */
+    val warnMeters: Double = 20.0,
     /** 到达档边界 */
     val closeMeters: Double = 15.0,
     /** 迟滞带，防止在边界反复抖动 */

@@ -95,15 +95,16 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(onClick = { showManual = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("手动输入绑定串")
+                    Text("手动输入信标 MAC")
                 }
                 Text(
-                    "扫描列表里找不到时，可以直接把绑定串填进来。",
+                    "扫描列表里找不到时，可以直接把信标 MAC 地址填进来。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "写全 MAC 地址（AA:BB:CC:DD:EE:FF）最稳：只比地址，不依赖信标广播格式。",
+                    "只能按 MAC 地址绑定：这块信标的 iBeacon 帧在这台手机上解析不出来，" +
+                        "按 UUID 绑定会绑上一个永远不会触发的项。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -133,16 +134,16 @@ fun SettingsScreen(
         item {
             SectionCard("预警阈值") {
                 LabeledSlider(
-                    label = "预警档（接近中）：" + config.warnMeters.toInt() + " 米",
+                    label = "预警档（接近中）：" + config.warnMeters.toInt() + " 米 " + rssiHint(model, config.warnMeters),
                     value = config.warnMeters.toFloat(),
-                    range = 10f..120f,
-                    steps = 21,
+                    range = 10f..60f,
+                    steps = 10,
                 ) { v -> onConfigChange(config.copy(warnMeters = v.toDouble())) }
                 LabeledSlider(
-                    label = "到达档（已到附近）：" + config.closeMeters.toInt() + " 米",
+                    label = "到达档（已到附近）：" + config.closeMeters.toInt() + " 米 " + rssiHint(model, config.closeMeters),
                     value = config.closeMeters.toFloat(),
-                    range = 2f..80f,
-                    steps = 77,
+                    range = 2f..40f,
+                    steps = 19,
                 ) { v -> onConfigChange(config.copy(closeMeters = v.toDouble())) }
                 LabeledSlider(
                     label = "迟滞带：" + config.hysteresisMeters.toInt() + " 米",
@@ -217,8 +218,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "填信标的 MAC 地址（AA:BB:CC:DD:EE:FF），" +
-                            "或 iBeacon 的 UUID:大端:小端 三元组。",
+                        "填信标的 MAC 地址，格式 AA:BB:CC:DD:EE:FF，例如 D9:4B:54:01:1C:01。",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
@@ -230,7 +230,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = manualTarget,
                         onValueChange = { manualTarget = it; manualError = null },
-                        label = { Text("绑定串") },
+                        label = { Text("信标 MAC 地址") },
                         singleLine = true,
                     )
                     if (manualError != null) {
@@ -246,8 +246,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     val parsed = com.fbb.pickup.core.BeaconTarget.parse(manualTarget)
                     if (parsed == null) {
-                        manualError = "绑定串格式不对：要么是 AA:BB:CC:DD:EE:FF，" +
-                            "要么是 UUID 或 UUID:major:minor"
+                        manualError = "格式不对：只能填 MAC 地址，格式为 AA:BB:CC:DD:EE:FF"
                     } else {
                         onAddBinding(
                             Binding(
@@ -264,6 +263,24 @@ fun SettingsScreen(
                 TextButton(onClick = { showManual = false }) { Text("取消") }
             },
         )
+    }
+}
+
+/**
+ * 阈值对应的信号强度，附带「是否收得到」的提示。
+ *
+ * 距离是估算值，用户真正能感知的是「这个距离对应多少 dBm」。
+ * 多数手机接收底噪约 -95dBm，低于这个值的阈值等于永远不会触发 ——
+ * 把这层换算摆在设置页上，用户自己就能判断阈值设得合不合理。
+ */
+private fun rssiHint(model: DistanceModel, meters: Double): String {
+    val n = model.pathLossExponent.coerceIn(1.0, 4.0)
+    val rssi = model.measuredPowerDbm - 10.0 * n * Math.log10(meters.coerceAtLeast(0.1))
+    val rounded = Math.round(rssi).toInt()
+    return if (rssi < -95.0) {
+        "（≈ $rounded dBm，已低于多数手机接收底噪，可能收不到）"
+    } else {
+        "（≈ $rounded dBm）"
     }
 }
 

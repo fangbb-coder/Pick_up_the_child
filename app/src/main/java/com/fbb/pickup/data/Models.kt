@@ -12,9 +12,9 @@ data class Binding(
 ) {
     val targetText: String
         get() = when (target) {
+            // 历史绑定：UUID 方式在这台手机上解析不出 iBeacon 帧，永远不会命中
             is BeaconTarget.IBeacon ->
-                if (target.isFullyQualified) target.serialize()
-                else target.serialize() + "（未限定 minor，可能同时匹配邻居同款信标）"
+                target.serialize() + "（旧绑定方式，本机不会触发 —— 请解绑后按 MAC 重新绑定）"
             is BeaconTarget.Mac -> target.serialize()
         }
 }

@@ -36,6 +36,17 @@ class GattRssiMonitor(
     private var gatt: BluetoothGatt? = null
     private var stopped = false
 
+    /**
+     * 重连退避。
+     *
+     * 信标在书包里、孩子在教室时，连接会一直失败。原来固定 10 秒重试，
+     * 一天下来能试几千次，既费电又一直占着信标唯一的连接槽。
+     * 现在按连续失败次数指数退避：10s → 20s → 40s → 80s，封顶 80 秒。
+     * 一旦连上（拿到 RSSI）就重置回 10 秒 —— 接近时立刻恢复灵敏。
+     */
+    private var retryDelayMs = INITIAL_RETRY_MS
+    private var consecutiveFailures = 0
+
     fun start() {
         stopped = false
         connect()
@@ -72,7 +83,7 @@ class GattRssiMonitor(
                 } else {
                     onState("已断开")
                     closeGatt()
-                    scheduleRetry(10000)
+                    scheduleRetry(nextRetryDelay())
                 }
             }
 
@@ -84,11 +95,14 @@ class GattRssiMonitor(
                     return
                 }
                 onSample(rssi)
+                // 连上了：退避重置，回到最灵敏的 10 秒重试
+                consecutiveFailures = 0
+                retryDelayMs = INITIAL_RETRY_MS
                 if (rssi < farThresholdDbm) {
                     // 太远：断开省电，过一会儿再试
                     onState("信号太弱，已断开省电")
                     closeGatt()
-                    scheduleRetry(20000)
+                    scheduleRetry(INITIAL_RETRY_MS * 2)
                 } else {
                     handler.postDelayed({ readRssi(g) }, 2000)
                 }
@@ -120,6 +134,13 @@ class GattRssiMonitor(
         handler.postDelayed({ connect() }, delayMs)
     }
 
+    /** 连续失败时的重试间隔：10s → 20s → 40s → 80s（封顶） */
+    private fun nextRetryDelay(): Long {
+        consecutiveFailures++
+        val d = INITIAL_RETRY_MS shl (consecutiveFailures - 1).coerceAtMost(3)
+        return d.coerceAtMost(MAX_RETRY_MS)
+    }
+
     private fun closeGatt() {
         try {
             gatt?.close()
@@ -127,5 +148,10 @@ class GattRssiMonitor(
             Log.w("GattRssiMonitor", "close 异常", e)
         }
         gatt = null
+    }
+
+    companion object {
+        private const val INITIAL_RETRY_MS = 10_000L
+        private const val MAX_RETRY_MS = 80_000L
     }
 }

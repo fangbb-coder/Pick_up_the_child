@@ -18,7 +18,7 @@ class Store(context: Context) {
         val out = ArrayList<Binding>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val target = BeaconTarget.parse(o.optString("target")) ?: continue
+            val target = BeaconTarget.parseStored(o.optString("target")) ?: continue
             out.add(
                 Binding(
                     id = o.optString("id"),
@@ -48,11 +48,11 @@ class Store(context: Context) {
     }
 
     fun loadConfig(): ProximityConfig {
-        val o = prefs.getString(KEY_CONFIG, null) ?: return ProximityConfig()
+        val o = prefs.getString(KEY_CONFIG_V2, null) ?: return ProximityConfig()
         return try {
             val j = JSONObject(o)
             ProximityConfig(
-                warnMeters = j.optDouble("warn", 50.0),
+                warnMeters = j.optDouble("warn", 20.0),
                 closeMeters = j.optDouble("close", 15.0),
                 hysteresisMeters = j.optDouble("hyst", 5.0),
                 hitCount = j.optInt("hit", 2),
@@ -74,7 +74,7 @@ class Store(context: Context) {
             .put("miss", c.missCount)
             .put("cooldown", c.cooldownMs)
             .put("stale", c.staleTimeoutMs)
-        prefs.edit().putString(KEY_CONFIG, j.toString()).apply()
+        prefs.edit().putString(KEY_CONFIG_V2, j.toString()).apply()
     }
 
     fun loadModel(): DistanceModel {
@@ -147,6 +147,9 @@ class Store(context: Context) {
     private companion object {
         const val KEY_BINDINGS = "bindings"
         const val KEY_CONFIG = "config"
+        // 换键：老版本存的预警档 50m 物理上收不到（对应 -98dBm），
+        // 换新键让这版用上可达的默认值；用户自己调过的值会在下次保存时落盘。
+        const val KEY_CONFIG_V2 = "config_v2"
         const val KEY_MODEL = "model"
         const val KEY_RECORDS = "records"
         const val KEY_SOUND = "sound"

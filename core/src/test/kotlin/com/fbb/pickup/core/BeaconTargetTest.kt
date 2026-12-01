@@ -18,44 +18,18 @@ class BeaconTargetTest {
     }
 
     @Test
-    fun `解析 UUID 加 major minor 模式`() {
-        val t = BeaconTarget.parse("$REAL_UUID:$REAL_MAJOR:$REAL_MINOR")
-        assertTrue(t is BeaconTarget.IBeacon)
-        val ib = t as BeaconTarget.IBeacon
-        assertEquals(REAL_UUID, ib.uuid)
-        assertEquals(REAL_MAJOR, ib.major)
-        assertEquals(REAL_MINOR, ib.minor)
-        assertTrue(ib.isFullyQualified)
+    fun `MAC 解析忽略大小写与首尾空格`() {
+        val t = requireNotNull(BeaconTarget.parse("  " + REAL_MAC.lowercase() + "  "))
+        assertEquals(REAL_MAC, (t as BeaconTarget.Mac).mac)
     }
 
     @Test
-    fun `解析无连字符的 UUID`() {
-        val t = BeaconTarget.parse("0112233445566778899aabbccddeeff0:20000:933")
-        assertTrue(t is BeaconTarget.IBeacon)
-        assertEquals(REAL_UUID, (t as BeaconTarget.IBeacon).uuid)
-    }
-
-    @Test
-    fun `只填 UUID 时 major minor 为空`() {
-        val t = BeaconTarget.parse(REAL_UUID) as BeaconTarget.IBeacon
-        assertNull(t.major)
-        assertNull(t.minor)
-        assertFalse(t.isFullyQualified)
-    }
-
-    @Test
-    fun `写全三段才匹配自己的信标`() {
-        val t = requireNotNull(BeaconTarget.parse("$REAL_UUID:$REAL_MAJOR:$REAL_MINOR"))
-        assertTrue(t.matches(frame, REAL_MAC))
-        assertFalse(t.matches(frame.copy(minor = 934), REAL_MAC))
-        assertFalse(t.matches(frame.copy(uuid = "E2C56DB5-DFFB-48D2-B060-D0F5A71096E0"), REAL_MAC))
-        assertFalse(t.matches(null, REAL_MAC))
-    }
-
-    @Test
-    fun `只填 UUID 会匹配所有同 UUID 信标 这是已知的撞车风险`() {
-        val t = requireNotNull(BeaconTarget.parse(REAL_UUID))
-        assertTrue(t.matches(frame.copy(minor = 999), REAL_MAC))
+    fun `UUID 绑定串不再被接受`() {
+        // 这块信标的 iBeacon 厂商段在扫描响应里，本机公开 API 解析不出来，
+        // UUID + major + minor 绑上去永远不会命中 —— 所以新建绑定只认 MAC。
+        assertNull(BeaconTarget.parse(REAL_UUID))
+        assertNull(BeaconTarget.parse("$REAL_UUID:$REAL_MAJOR:$REAL_MINOR"))
+        assertNull(BeaconTarget.parse("0112233445566778899aabbccddeeff0:20000:933"))
     }
 
     @Test
@@ -67,17 +41,18 @@ class BeaconTargetTest {
     }
 
     @Test
-    fun `序列化后能原样解析回来`() {
-        listOf(
-            REAL_MAC,
-            "$REAL_UUID:$REAL_MAJOR:$REAL_MINOR",
-            "$REAL_UUID:$REAL_MAJOR",
-            REAL_UUID,
-        ).forEach { raw ->
-            val t = requireNotNull(BeaconTarget.parse(raw))
-            val again = requireNotNull(BeaconTarget.parse(t.serialize()))
-            assertEquals(t, again)
-        }
+    fun `MAC 序列化后能原样解析回来`() {
+        val t = requireNotNull(BeaconTarget.parse(REAL_MAC))
+        val again = requireNotNull(BeaconTarget.parse(t.serialize()))
+        assertEquals(t, again)
+    }
+
+    @Test
+    fun `旧绑定串仍能读回来 但不会被当成新绑定`() {
+        val legacy = requireNotNull(BeaconTarget.parseStored("$REAL_UUID:$REAL_MAJOR:$REAL_MINOR"))
+        assertTrue(legacy is BeaconTarget.IBeacon)
+        assertEquals("$REAL_UUID:$REAL_MAJOR:$REAL_MINOR", legacy.serialize())
+        assertNull(BeaconTarget.parse(legacy.serialize()))
     }
 
     @Test
